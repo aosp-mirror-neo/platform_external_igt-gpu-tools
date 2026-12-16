@@ -411,8 +411,14 @@ static void create_massive_size(int fd)
  * Test category: functionality test
  * Description: Verifies the creation of substantial BO within VRAM,
  *		constituting all available CPU-visible VRAM.
+ *
+ * SUBTEST: create-big-bo-interruptible
+ * Functionality: bo
+ * Test category: functionality test
+ * Description: Verifies the creation of substantial BO while continuously
+ *		interrupted by signals.
  */
-static void create_big_vram(int fd, int gt)
+static void create_big(int fd, int gt)
 {
 	uint64_t bo_size, size, visible_avail_size, alignment;
 	uint32_t bo_handle;
@@ -422,17 +428,23 @@ static void create_big_vram(int fd, int gt)
 	alignment = xe_get_default_alignment(fd);
 	vm = xe_vm_create(fd, 0, 0);
 
-	visible_avail_size = xe_visible_available_vram_size(fd, gt);
-	igt_require(visible_avail_size);
-
-	bo_size = params.quantity ? params.quantity * 1024ULL * 1024ULL
-		  : ALIGN_DOWN(visible_avail_size * params.percent / 100, alignment);
+	if (xe_has_vram(fd)) {
+		visible_avail_size = xe_visible_available_vram_size(fd, gt);
+		igt_require(visible_avail_size);
+		bo_size = params.quantity ? params.quantity * 1024ULL * 1024ULL
+			  : ALIGN_DOWN(visible_avail_size * params.percent / 100, alignment);
+		igt_info("gt%u bo_size=%"PRIu64" visible_available_vram_size=%"PRIu64"\n",
+			 gt, bo_size, visible_avail_size);
+	} else {
+		bo_size = params.quantity ? params.quantity * 1024ULL * 1024ULL
+			  : SZ_512M;
+		igt_info("system bo_size=%"PRIu64"\n", bo_size);
+	}
 	igt_require(bo_size);
-	igt_info("gt%u bo_size=%"PRIu64" visible_available_vram_size=%"PRIu64"\n",
-		gt, bo_size, visible_avail_size);
 
-	bo_handle = xe_bo_create(fd, vm, bo_size, vram_if_possible(fd, gt),
-				 DRM_XE_GEM_CREATE_FLAG_NEEDS_VISIBLE_VRAM);
+	bo_handle = xe_bo_create_caching(fd, vm, bo_size, vram_if_possible(fd, gt),
+					 DRM_XE_GEM_CREATE_FLAG_NEEDS_VISIBLE_VRAM,
+					 DRM_XE_GEM_CPU_CACHING_WC);
 	bo_ptr = xe_bo_map(fd, bo_handle, bo_size);
 
 	size = bo_size - 1;
@@ -588,7 +600,28 @@ int igt_main_args("Q:p:", NULL, help_str, opt_handler, NULL)
 
 		xe_for_each_gt(xe, gt)
 			igt_dynamic_f("gt%u", gt)
-				create_big_vram(xe, gt);
+				create_big(xe, gt);
+	}
+
+	igt_subtest_group() {
+		igt_fixture()
+			igt_fork_signal_helper();
+
+		igt_subtest_with_dynamic("create-big-bo-interruptible") {
+			int gt;
+
+			if (xe_has_vram(xe)) {
+				xe_for_each_gt(xe, gt)
+					igt_dynamic_f("gt%u", gt)
+						create_big(xe, gt);
+			} else {
+				igt_dynamic("system")
+					create_big(xe, 0);
+			}
+		}
+
+		igt_fixture()
+			igt_stop_signal_helper();
 	}
 
 	igt_subtest("create-contexts") {
