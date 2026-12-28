@@ -74,6 +74,7 @@ static void __logf__(FILE *stream, const char *fmt, ...)
 	errno = saved_errno;
 	vfprintf(stream, fmt, ap);
 	va_end(ap);
+	errno = saved_errno;
 }
 #define outf(fmt...) __logf__(stdout, fmt)
 #define errf(fmt...) __logf__(stderr, fmt)
