@@ -870,7 +870,9 @@ static int find_i2c_adapter(device_t device, int sysfs_fd)
 		 (device.pci_xe->domain << 16 | device.pci_xe->bus << 8 |
 		  (device.pci_xe->dev << 3 | device.pci_xe->func)));
 	adapter_fd = openat(sysfs_fd, adapter, O_RDONLY);
-	igt_require_fd(adapter_fd);
+	igt_require_f(adapter_fd >= 0,
+		      "Xe I2C device %s not found (no AMC, or KMD built without Xe I2C support)\n",
+		      adapter);
 
 	dir = fdopendir(adapter_fd);
 	igt_assert(dir);
