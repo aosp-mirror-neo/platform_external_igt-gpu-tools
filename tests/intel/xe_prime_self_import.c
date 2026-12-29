@@ -515,6 +515,56 @@ static void test_llseek_bad(void)
 	drm_close_driver(fd);
 }
 
+/**
+ * SUBTEST: basic-dma-buf-mmap
+ * Description: mmap() a read-write dma-buf exported by xe and check data is
+ *		coherent in both directions with the GEM mmap
+ */
+
+static void test_dma_buf_mmap(void)
+{
+	uint32_t handle, *gem_ptr, *dmabuf_ptr;
+	size_t bo_size, i;
+	int fd, dma_buf_fd, err;
+
+	fd = drm_open_driver(DRIVER_XE);
+
+	bo_size = 4 * xe_get_default_alignment(fd);
+	handle = xe_bo_create(fd, 0, bo_size,
+			      vram_if_possible(fd, 0),
+			      DRM_XE_GEM_CREATE_FLAG_NEEDS_VISIBLE_VRAM);
+	gem_ptr = xe_bo_map(fd, handle, bo_size);
+	for (i = 0; i < bo_size / sizeof(*gem_ptr); i++)
+		gem_ptr[i] = i;
+
+	dma_buf_fd = prime_handle_to_fd_for_mmap(fd, handle);
+	igt_assert_f(dma_buf_fd >= 0, "dma-buf export with DRM_RDWR failed: %s\n",
+		     strerror(errno));
+
+	dmabuf_ptr = mmap(NULL, bo_size, PROT_READ | PROT_WRITE, MAP_SHARED,
+			  dma_buf_fd, 0);
+	err = errno;
+	igt_assert_f(dmabuf_ptr != MAP_FAILED, "dma-buf mmap failed: %s (%d)%s\n",
+		     strerror(err), err,
+		     err == ENOSYS ? " - driver does not implement dma-buf mmap" : "");
+
+	prime_sync_start(dma_buf_fd, true);
+	for (i = 0; i < bo_size / sizeof(*dmabuf_ptr); i++) {
+		igt_assert_eq_u32(dmabuf_ptr[i], i);
+		dmabuf_ptr[i] = ~i;
+	}
+	prime_sync_end(dma_buf_fd, true);
+
+	for (i = 0; i < bo_size / sizeof(*gem_ptr); i++)
+		igt_assert_eq_u32(gem_ptr[i], ~i);
+
+	munmap(dmabuf_ptr, bo_size);
+	munmap(gem_ptr, bo_size);
+	close(dma_buf_fd);
+	gem_close(fd, handle);
+	drm_close_driver(fd);
+}
+
 int igt_main()
 {
 	struct {
@@ -529,6 +579,7 @@ int igt_main()
 		{ "reimport-vs-gem_close-race", test_reimport_close_race },
 		{ "basic-llseek-size", test_llseek_size },
 		{ "basic-llseek-bad", test_llseek_bad },
+		{ "basic-dma-buf-mmap", test_dma_buf_mmap },
 	};
 	int i;
 	int fd;
