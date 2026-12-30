@@ -198,19 +198,20 @@ static void set_survivability_mode(int configfs_device_fd, bool value)
 
 static void test_i2c_functionality(int configfs_device_fd, struct pci_device *pci_xe)
 {
-	if (find_i2c_adapter(pci_xe) >= 0) {
-		/* Enable survivability mode */
-		set_survivability_mode(configfs_device_fd, true);
+	igt_require_f(find_i2c_adapter(pci_xe) >= 0,
+		      "Xe I2C adapter not found (no AMC, or KMD built without Xe I2C support)\n");
 
-		/* check presence of survivability mode sysfs */
-		check_survivability_mode_sysfs();
+	/* Enable survivability mode */
+	set_survivability_mode(configfs_device_fd, true);
 
-		/* Check i2c adapter after survivability mode */
-		igt_assert_f(find_i2c_adapter(pci_xe) >= 0,
-			     "i2c not initialized\n");
+	/* check presence of survivability mode sysfs */
+	check_survivability_mode_sysfs();
 
-		set_survivability_mode(configfs_device_fd, false);
-	}
+	/* Check i2c adapter after survivability mode */
+	igt_assert_f(find_i2c_adapter(pci_xe) >= 0,
+		     "i2c not initialized\n");
+
+	set_survivability_mode(configfs_device_fd, false);
 }
 
 static void test_spinner_after_recovery(int fd)
